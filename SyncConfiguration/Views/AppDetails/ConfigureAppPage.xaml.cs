@@ -18,7 +18,10 @@ public partial class ConfigureAppPage : ContentPage
     private async void ConfigureFilter_Clicked(object sender, EventArgs e)
     {
         if (sender is Button { BindingContext: SyncConfiguration.Models.AppDetail.EditCollectionModel collection })
-            await Navigation.PushModalAsync(new NavigationPage(new FilterEditorPage(collection)));
+        {
+            // Prism requires a navigation scope for modal pages. This editor uses the existing page stack.
+            await Navigation.PushAsync(new FilterEditorPage(collection));
+        }
     }
 
     private void DetailsGrid_SizeChanged(object sender, EventArgs e)

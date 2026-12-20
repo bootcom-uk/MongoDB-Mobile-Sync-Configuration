@@ -2,6 +2,7 @@ using CommunityToolkit.Maui;
 using CommunityToolkit.Mvvm.Messaging;
 using Maui.Android.InAppUpdates;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Maui.Storage;
 using Sentry.Protocol;
 using Services;
 using SyncConfiguration.Models.Config;
@@ -19,6 +20,7 @@ namespace SyncConfiguration;
 
 public static class MauiProgram
 {
+    /// <summary>Configures the MAUI app and chooses its initial page.</summary>
     public static MauiApp CreateMauiApp()
     {
 #if DEBUG
@@ -63,14 +65,14 @@ public static class MauiProgram
 
                     containerRegistry.RegisterSingleton<AppDetailService>();
 
-                    containerRegistry.RegisterScoped<AuthenticationService>();
+                    containerRegistry.RegisterSingleton<AuthenticationService>();
 
                     containerRegistry.RegisterScoped<HttpService>();
 
                     containerRegistry.RegisterInstance<AppSettings>(appSettings);
 
-                    containerRegistry
-                    .RegisterScoped<InternalSettingsService>();
+                    containerRegistry.RegisterInstance<ISecureStorage>(SecureStorage.Default);
+                    containerRegistry.RegisterSingleton<InternalSettingsService>();
 
                     containerRegistry
                     .RegisterForNavigation<NavigationPage>();
@@ -99,12 +101,9 @@ public static class MauiProgram
 
 
                 });
-                prism.CreateWindow(async (container, navigationService) =>
-                {
-                    
-                    // Take the user to a page where they can authenticate themselves
-                    await navigationService.NavigateAsync("LoginPage");
-                });
+                prism.CreateWindow(navigationService => navigationService.NavigateAsync(
+                    $"/{nameof(NavigationPage)}/{nameof(LoginPage)}",
+                    new NavigationParameters { { LoginPageViewModel.RestoreSessionParameter, true } }));
             })
            .ConfigureFonts(fonts =>
            {
@@ -114,6 +113,9 @@ public static class MauiProgram
             .UseMauiCommunityToolkit();
 
         builder.Services.AddHttpClient();
+        builder.Services.AddHttpClient(AuthenticationService.HttpClientName, client =>
+            client.Timeout = TimeSpan.FromSeconds(15))
+            .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
 
         return builder.Build();
     }

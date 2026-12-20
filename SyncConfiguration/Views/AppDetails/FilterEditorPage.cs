@@ -15,6 +15,7 @@ public sealed class FilterEditorPage : ContentPage
     private readonly Switch enabled;
     private readonly Label validation = new() { LineBreakMode = LineBreakMode.WordWrap };
     private readonly Button apply = new() { Text = "Apply to collection" };
+    private bool closing;
 
     /// <summary>Builds a designer with source fields and the authenticated current-user ObjectId operand.</summary>
     public FilterEditorPage(EditCollectionModel collection)
@@ -24,8 +25,8 @@ public sealed class FilterEditorPage : ContentPage
         enabled = new Switch { IsToggled = !string.IsNullOrWhiteSpace(collection.Filter) };
         builder = new CriteriaBuilder { Options = MongoFilterCriteriaAdapter.CreateOptions(Fields(collection.Fields).ToArray()), Text = collection.Filter ?? "" };
         var cancel = new Button { Text = "Cancel" };
-        cancel.Clicked += async (_, _) => await Navigation.PopModalAsync();
-        apply.Clicked += ApplyClicked;
+        cancel.Clicked += async (_, _) => await CloseAsync(applyDraft: false);
+        apply.Clicked += async (_, _) => await CloseAsync(applyDraft: true);
         builder.Changed += (_, _) => Validate();
         enabled.Toggled += (_, _) => Validate();
         Content = new ScrollView { Content = new VerticalStackLayout { Padding = 24, Spacing = 16, Children =
@@ -72,11 +73,22 @@ public sealed class FilterEditorPage : ContentPage
         catch (FormatException ex) { validation.Text = ex.Message; apply.IsEnabled = false; return false; }
     }
 
-    /// <summary>Applies only a valid local draft and returns to the application configuration.</summary>
-    private async void ApplyClicked(object? sender, EventArgs args)
+    /// <summary>Returns to the application configuration and applies the draft only when requested.</summary>
+    private async Task CloseAsync(bool applyDraft)
     {
-        if (!Validate()) return;
-        collection.Filter = enabled.IsToggled ? builder.Text : null;
-        await Navigation.PopModalAsync();
+        if (closing || Navigation.NavigationStack.LastOrDefault() != this) return;
+        if (applyDraft && !Validate()) return;
+
+        closing = true;
+        try
+        {
+            if (applyDraft)
+                collection.Filter = enabled.IsToggled ? builder.Text : null;
+            await Navigation.PopAsync();
+        }
+        finally
+        {
+            closing = false;
+        }
     }
 }

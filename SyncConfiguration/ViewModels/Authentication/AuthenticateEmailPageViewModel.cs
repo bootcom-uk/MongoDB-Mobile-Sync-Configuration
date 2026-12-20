@@ -1,94 +1,69 @@
-﻿using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
-using MongoDB.Bson;
-using SyncConfiguration.Services;
-using Services;
 using SyncConfiguration.Models.Config;
+using SyncConfiguration.Services;
+using SyncConfiguration.Views;
 
-namespace SyncConfiguration.ViewModels.Authentication
+namespace SyncConfiguration.ViewModels.Authentication;
+
+public partial class AuthenticateEmailPageViewModel(
+    InternalSettingsService settings,
+    INavigationService navigationService,
+    AuthenticationService authenticationService) : ViewModelBase(settings, navigationService)
 {
-    public partial class AuthenticateEmailPageViewModel : ViewModelBase
+    private AppURLInfo _environment;
+
+    /// <summary>Gets or sets whether the code request popup is displayed.</summary>
+    [ObservableProperty]
+    private bool openPopup;
+
+    /// <summary>Gets or sets the code entered by the user.</summary>
+    [ObservableProperty]
+    private string quickAccessCode;
+
+    /// <summary>Gets or sets feedback about sending or verifying the sign-in code.</summary>
+    [ObservableProperty]
+    private string signInStatus;
+
+    /// <summary>Exchanges the code for a saved session and opens the applications page.</summary>
+    [RelayCommand]
+    private async Task CompleteSignIn()
     {
-
-        internal readonly HttpService _httpService;
-
-        [ObservableProperty]
-        bool openPopup;
-
-        [ObservableProperty]
-        bool loaderImagePlaying;
-
-        [ObservableProperty]
-        string quickAccessCode;
-
-        public AuthenticateEmailPageViewModel(InternalSettingsService internalSettingsService, INavigationService navigationService, HttpService httpService) : base(internalSettingsService, navigationService)
+        try
         {
-            _httpService = httpService;
-        }
-
-        [RelayCommand]
-        async Task CompleteSignIn()
-        {
-
-
-            PopupHeight = 50;
-            PopupWidth = 50;
-
-            IsProcessing = true;
-            ProcessingMessage = "Completing Login";
-
-            var builder = _httpService.CreateBuilder(new Uri(Endpoints.ValidateAccessCodeUrl), HttpMethod.Post);
-
-            var response = await builder.WithFormContent(new()
+            SignInStatus = string.Empty;
+            if (!await authenticationService.CompleteSignInAsync(QuickAccessCode, _environment))
             {
-                { "accessCode", QuickAccessCode },
-                { "deviceId", (await InternalSettingsService.GetSetting<Guid>(InternalSettingsService.DeviceIdKey)).ToString() }
-            })
-                .SendAsync<Dictionary<string, string>>();
-
-            if(response is null)
-            {
-                IsProcessing = false;
+                SignInStatus = "That code was rejected. Check the code or go back to request a new one.";
                 return;
             }
 
-
-            await InternalSettingsService.SetSetting<string>(InternalSettingsService.UserTokenKey, response.Result["JwtToken"]);
-            await InternalSettingsService.SetSetting<string>(InternalSettingsService.RefreshTokenKey, response.Result["RefreshToken"]);
-            await InternalSettingsService.SetSetting<ObjectId>(InternalSettingsService.UserIdKey, new ObjectId(response.Result["UserId"]));
-
-            await InternalSettingsService.SetSetting<string>(InternalSettingsService.CurrentScreenKey, "MainPage");
-
-            IsProcessing = false;
-
-            await NavigationService.NavigateAsync("MainPage");
+            var result = await NavigationService.NavigateAsync($"/{nameof(NavigationPage)}/{nameof(MainPage)}");
+            if (!result.Success)
+                SignInStatus = "You’re signed in. Reopen the app to load your applications.";
         }
-
-
-        public override void OnNavigatedFrom(INavigationParameters parameters)
+        catch (Exception)
         {
-
+            SignInStatus = "Sign-in could not be completed. Check your connection and try again.";
         }
+    }
 
-        public override async void OnNavigatedTo(INavigationParameters parameters)
+    /// <summary>Requests a code when the user opens the verification page.</summary>
+    public override async void OnNavigatedTo(INavigationParameters parameters)
+    {
+        _environment = parameters.GetValue<AppURLInfo>("appUrl");
+        OpenPopup = true;
+        try
         {
-            OpenPopup = true;
-            LoaderImagePlaying = true;
-
-            var appUrl = parameters.GetValue<AppURLInfo>("appUrl");
-
-            await InternalSettingsService.SetSetting(InternalSettingsService.AppURLInfo, appUrl);
-
-            var builder = _httpService.CreateBuilder(new Uri($"{Endpoints.GenerateAccessCodeUrl}{appUrl.Audience}"), HttpMethod.Post);
-
-            var response = await builder.WithFormContent(new Dictionary<string, string> ()
-            {
-                { "deviceId", (await InternalSettingsService.GetSetting<Guid>(InternalSettingsService.DeviceIdKey)).ToString() },
-                { "emailAddress", await InternalSettingsService.GetSetting<string>(InternalSettingsService.EmailKey) }
-            })
-                .SendAsync();
-
-            
+            var email = await InternalSettingsService.GetSetting<string>(InternalSettingsService.EmailKey);
+            await authenticationService.SendSignInCodeAsync(email, _environment);
+        }
+        catch (Exception)
+        {
+            SignInStatus = "The code could not be sent. Go back to sign-in and try again.";
+        }
+        finally
+        {
             OpenPopup = false;
         }
     }

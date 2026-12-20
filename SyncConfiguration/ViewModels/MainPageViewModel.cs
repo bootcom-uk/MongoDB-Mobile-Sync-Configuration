@@ -1,48 +1,80 @@
-﻿using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
-using Microsoft.Extensions.Configuration;
 using SyncConfiguration.Models.AppDetail;
-using SyncConfiguration.Models.Config;
 using SyncConfiguration.Services;
 using SyncConfiguration.Views.AppDetails;
+using SyncConfiguration.Views.Authentication;
 
 namespace SyncConfiguration.ViewModels;
 
-public partial class MainPageViewModel : ViewModelBase
+public partial class MainPageViewModel(
+    InternalSettingsService settings,
+    INavigationService navigationService,
+    AppDetailService appDetailService,
+    AuthenticationService authenticationService) : ViewModelBase(settings, navigationService)
 {
+    /// <summary>Gets the application data for the current environment.</summary>
+    public AppDetailService AppDetailService { get; } = appDetailService;
 
+    /// <summary>Gets or sets feedback about loading applications or signing out.</summary>
     [ObservableProperty]
-    private AppDetailService appDetailService;
+    private string statusMessage;
 
-    private readonly IConfiguration _configuration;
-
-    public MainPageViewModel(InternalSettingsService internalSettingsService, INavigationService navigationService, AppDetailService appDetailService, IConfiguration configuration) : base(internalSettingsService, navigationService)
-    {
-        AppDetailService = appDetailService;
-        _configuration = configuration;
-    }
-
-
+    /// <summary>Loads applications for the environment associated with the current sign-in.</summary>
     public override async void OnNavigatedTo(INavigationParameters parameters)
     {
-        var appSettings = _configuration.Get<AppSettings>();
+        var environment = authenticationService.Environment;
+        if (environment is null)
+        {
+            StatusMessage = "Your session has ended. Log out and sign in again.";
+            return;
+        }
 
-        var appUrl = await InternalSettingsService.GetSetting<AppURLInfo>(InternalSettingsService.AppURLInfo);
-        await AppDetailService.CollectApps(appUrl.Url);
+        try
+        {
+            StatusMessage = string.Empty;
+            await AppDetailService.CollectApps(environment.Url);
+        }
+        catch (Exception)
+        {
+            StatusMessage = authenticationService.Environment is null
+                ? "Your session has ended. Log out and sign in again."
+                : "Applications could not be loaded. Check your connection.";
+        }
     }
 
-
+    /// <summary>Clears the signed-in session and replaces the navigation stack with sign-in.</summary>
     [RelayCommand]
-    async Task ModifyApp(AppDetail selectedApp)
+    private async Task Logout()
     {
+        try
+        {
+            await authenticationService.SignOutAsync();
+            AppDetailService.Reset();
+            var result = await NavigationService.NavigateAsync($"/{nameof(NavigationPage)}/{nameof(LoginPage)}");
+            if (!result.Success)
+                StatusMessage = "You’re logged out. Reopen the app to sign in again.";
+        }
+        catch (Exception)
+        {
+            StatusMessage = "Logout could not be completed. Try again.";
+        }
+    }
 
-        if(selectedApp is null)
+    /// <summary>Opens the editor for an existing application or a new configuration.</summary>
+    [RelayCommand]
+    private async Task ModifyApp(AppDetail selectedApp)
+    {
+        if (authenticationService.Environment is null)
+            return;
+
+        if (selectedApp is null)
         {
             await NavigationService.NavigateAsync(nameof(ConfigureAppPage));
             return;
-        }   
+        }
 
-        await NavigationService.NavigateAsync(nameof(ConfigureAppPage), new NavigationParameters()
+        await NavigationService.NavigateAsync(nameof(ConfigureAppPage), new NavigationParameters
         {
             { "appId", selectedApp.Id }
         });

@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="BootCom-Maui-Shared-Services" Version="1.3.38" />
+    <PackageReference Include="BootCom-MongoDB-Sync-Models" Version="1.2.60" />
+    <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.2" />
+    <PackageReference Include="Microsoft.Maui.Essentials" Version="10.0.120" />
+    <PackageReference Include="MongoDB.Bson" Version="3.13.0" />
+    <Compile Include="../../SyncConfiguration/Services/AuthenticationService.cs" Link="AuthenticationService.cs" />
+    <Compile Include="../../SyncConfiguration/Services/InternalSettingsService.cs" Link="InternalSettingsService.cs" />
+    <Compile Include="../../SyncConfiguration/Services/AppDetailService.cs" Link="AppDetailService.cs" />
+    <Compile Include="../../SyncConfiguration/Endpoints.cs" Link="Endpoints.cs" />
+    <Compile Include="../../SyncConfiguration/Models/Config/AppURLInfo.cs" Link="AppURLInfo.cs" />
+    <Compile Include="../../SyncConfiguration/Models/AppDetail/*.cs" Link="AppDetail/%(Filename)%(Extension)" />
+    <Compile Include="../../SyncConfiguration/Models/CustomId.cs" Link="CustomId.cs" />
+    <Compile Include="../../SyncConfiguration/Convertors/ObjectIdConverter.cs" Link="ObjectIdConverter.cs" />
+  </ItemGroup>
+</Project>

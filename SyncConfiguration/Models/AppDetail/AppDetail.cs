@@ -30,6 +30,7 @@ namespace SyncConfiguration.Models.AppDetail
 
         public bool HasInitialSyncComplete { get; set; }
 
+        /// <summary>Copies the application and its collection mappings for editing.</summary>
         public AppDetail Clone()
         {
             var newItem = new AppDetail()
@@ -53,6 +54,7 @@ namespace SyncConfiguration.Models.AppDetail
                     CollectionName = collection.CollectionName,
                     Fields = collection.Fields?.ToList() ?? [],
                     Expiry = collection.Expiry,
+                    Filter = collection.Filter,
                     Version = collection.Version
                 });
             }

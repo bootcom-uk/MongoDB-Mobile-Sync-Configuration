@@ -2,11 +2,15 @@
 <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
              xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
              x:Name="appsPage" Title="Applications" x:Class="SyncConfiguration.Views.MainPage">
+  <ContentPage.ToolbarItems>
+    <ToolbarItem Text="Log out" Command="{Binding LogoutCommand}" />
+  </ContentPage.ToolbarItems>
   <Grid Padding="24" RowDefinitions="Auto,*" RowSpacing="24" MaximumWidthRequest="1120" HorizontalOptions="Fill">
     <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16">
       <VerticalStackLayout Spacing="6">
         <Label Text="Applications" Style="{StaticResource PageTitle}" />
         <Label Text="Manage the data each app synchronizes." Style="{StaticResource MutedText}" />
+        <Label Text="{Binding StatusMessage}" Style="{StaticResource MutedText}" />
       </VerticalStackLayout>
       <Button Grid.Column="1" Text="Add application" Command="{Binding ModifyAppCommand}" VerticalOptions="Center" />
     </Grid>

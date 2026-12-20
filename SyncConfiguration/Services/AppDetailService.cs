@@ -1,67 +1,58 @@
-﻿using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.ComponentModel;
 using MongoDB.Sync.Models;
 using Services;
 using SyncConfiguration.Convertors;
 using SyncConfiguration.Models.AppDetail;
-using SyncConfiguration.Models.Config;
 using System.Collections.ObjectModel;
 using System.Net.Http.Headers;
 using System.Text.Json;
 
 namespace SyncConfiguration.Services
 {
-    public partial class AppDetailService(HttpService httpService, InternalSettingsService internalSettingsService, AppSettings appSettings) : ObservableObject
+    public partial class AppDetailService(HttpService httpService, AuthenticationService authenticationService) : ObservableObject
     {
 
+        /// <summary>Gets or sets the API URL for the current environment.</summary>
         [ObservableProperty]
         private string appUrl;
 
-        private Func<HttpRequestMessage, Task> preRequestAction = async (request) =>
+        /// <summary>Builds a request that can refresh credentials within its original sign-in.</summary>
+        private HttpRequestBuilder CreateAuthenticatedRequest(string url, HttpMethod method)
         {
-            var token = await internalSettingsService.GetSetting<string>(InternalSettingsService.UserTokenKey);
-            if (!string.IsNullOrWhiteSpace(token))
-            {
-                request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
-            }
-        };
-
-        private Func<HttpRequestMessage, Task> statusChangeAction = async (response) =>
-        {
-            var userToken = await internalSettingsService.GetSetting<string>(InternalSettingsService.UserTokenKey);
-            var refreshToken = await internalSettingsService.GetSetting<string>(InternalSettingsService.RefreshTokenKey);
-            var deviceId = await internalSettingsService.GetSetting<Guid>(InternalSettingsService.DeviceIdKey);
-
-            var refreshTokenHttpBuilder = httpService.CreateBuilder(new Uri(Endpoints.RefreshTokenUrl), HttpMethod.Post)
-                .WithHeader("Authorization", $"bearer {userToken}")
-                .WithFormContent(new()
+            var sessionId = authenticationService.SessionId;
+            string accessToken = null;
+            return httpService.CreateBuilder(new Uri(url), method)
+                .PreRequest(request =>
                 {
-                    { "deviceId", deviceId.ToString() },
-                    { "refreshToken", refreshToken }
-                });
+                    accessToken = authenticationService.GetAccessToken(sessionId);
+                    if (accessToken is null)
+                        throw new InvalidOperationException("The sign-in session has ended.");
 
-            var refreshTokenResponse = await refreshTokenHttpBuilder
-                .SendAsync<Dictionary<string, string>>();
+                    request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
+                    return Task.CompletedTask;
+                })
+                .OnStatus(System.Net.HttpStatusCode.Unauthorized, _ =>
+                    authenticationService.RefreshAfterUnauthorizedAsync(sessionId, accessToken))
+                .WithRetry(3);
+        }
 
-            if (!refreshTokenResponse.Success)
-            {
-                return;
-            }
+        /// <summary>Clears application data belonging to the previous sign-in.</summary>
+        public void Reset()
+        {
+            AppDetails = new();
+            AppUrl = null;
+        }
 
-            await internalSettingsService.SetSetting<string>(InternalSettingsService.UserTokenKey, refreshTokenResponse.Result["JwtToken"]);
-            await internalSettingsService.SetSetting<string>(InternalSettingsService.RefreshTokenKey, refreshTokenResponse.Result["RefreshToken"]);
-        };
-
+        /// <summary>Gets or sets the list of applications in the current environment.</summary>
         [ObservableProperty]
         ObservableCollection<AppDetail> appDetails;
 
+
+        /// <summary>Loads the schema available to the signed-in user.</summary>
         public async Task<IEnumerable<EditDatabaseModel>> GetSchema()
         {
-            var builder = httpService.CreateBuilder(new Uri($"{AppUrl}{Endpoints.GetSchemaPath}"), HttpMethod.Get);
-            var response = await builder
-                .PreRequest(preRequestAction)
-                .OnStatus(System.Net.HttpStatusCode.Unauthorized, statusChangeAction)
-                .WithRetry(3)
-                .SendAsync<IEnumerable<EditDatabaseModel>>();
+            var builder = CreateAuthenticatedRequest($"{AppUrl}{Endpoints.GetSchemaPath}", HttpMethod.Get);
+            var response = await builder.SendAsync<IEnumerable<EditDatabaseModel>>();
             if (response is null || !response.Success || response.Result is null)
             {
                 throw new InvalidOperationException("The database schema could not be loaded.");
@@ -73,30 +64,27 @@ namespace SyncConfiguration.Services
             return result;
         }
 
+        /// <summary>Loads the applications for the signed-in environment.</summary>
         public async Task CollectApps(string appUrl)
         {
             AppUrl = appUrl;
+            var apps = new ObservableCollection<AppDetail>();
+            AppDetails = apps;
 
-            var builder = httpService.CreateBuilder(new Uri($"{AppUrl}{Endpoints.GetAppsPath}"), HttpMethod.Get);
-            var response = await builder
-                .PreRequest(preRequestAction)
-                .OnStatus(System.Net.HttpStatusCode.Unauthorized, statusChangeAction)
-                .WithRetry(3)
-                .SendAsync<List<AppDetail>>();
-            if (response is null)
-            {
-                return;
-            }
-            AppDetails = new(response.Result);
+            var builder = CreateAuthenticatedRequest($"{appUrl}{Endpoints.GetAppsPath}", HttpMethod.Get);
+            var response = await builder.SendAsync<List<AppDetail>>();
+            if (response is null || !response.Success || response.Result is null)
+                throw new InvalidOperationException("Applications could not be loaded.");
+
+            if (ReferenceEquals(AppDetails, apps))
+                AppDetails = new(response.Result);
         }
 
+        /// <summary>Requests a resync of the specified collection.</summary>
         public async Task ReSyncCollection(AppDetail appDetail, string databaseName, string collectionName)
         {
-            var builder = httpService.CreateBuilder(new Uri($"{AppUrl}/SyncCollection/{databaseName}/{collectionName}"), HttpMethod.Post);            
+            var builder = CreateAuthenticatedRequest($"{AppUrl}/SyncCollection/{databaseName}/{collectionName}", HttpMethod.Post);
             var response = await builder
-                .PreRequest(preRequestAction)
-                .OnStatus(System.Net.HttpStatusCode.Unauthorized, statusChangeAction)
-                .WithRetry(3)
                 .WithJsonContent(appDetail, new()
                 {
                     PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
@@ -109,23 +97,23 @@ namespace SyncConfiguration.Services
             }
         }
 
-        public async Task SaveApp(AppDetail appDetail)
+        /// <summary>Saves the application configuration and reports a failed request to the caller.</summary>
+        public async Task<string> SaveApp(AppDetail appDetail)
         {
-            var builder = httpService.CreateBuilder(new Uri($"{AppUrl}"), HttpMethod.Post);
+            var builder = CreateAuthenticatedRequest(AppUrl, HttpMethod.Post);
             var response = await builder
-                .PreRequest(preRequestAction)
-                .OnStatus(System.Net.HttpStatusCode.Unauthorized, statusChangeAction)
-                .WithRetry(3)                
                 .WithJsonContent(appDetail, new()
                 {
                     PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
                     Converters = { new ObjectIdConverter() }
                 })
                 .SendAsync();
-            if (response is null)
-            {
-                return;
-            }            
+            if (response?.Success == true)
+                return string.Empty;
+
+            return response is not null && (int)response.StatusCode != 0
+                ? $"The server could not confirm the save (HTTP {(int)response.StatusCode}). Your draft is still open."
+                : "Could not confirm the save. Check your connection and sign-in. Your draft is still open.";
         }
 
     }
