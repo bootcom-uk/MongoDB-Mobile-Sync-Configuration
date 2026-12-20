@@ -9,13 +9,15 @@ internal static class CriteriaDialog
     {
         var completion = new TaskCompletionSource<T?>(TaskCreationOptions.RunContinuationsAsynchronously);
         var page = new DialogPage { BackgroundColor = Color.FromArgb("#99000000") };
+        NavigationPage.SetHasNavigationBar(page, false);
+        var navigation = owner.Navigation;
         var closing = false;
         /// <summary>Completes or cancels the isolated dialog draft.</summary>
         async void Finish(T? result)
         {
             if (closing) return;
             closing = true;
-            await page.Navigation.PopModalAsync(false);
+            await navigation.PopAsync(false);
             completion.TrySetResult(result);
         }
         var close = new Button { Text = "Cancel", HorizontalOptions = LayoutOptions.End, BackgroundColor = Colors.Transparent };
@@ -34,9 +36,9 @@ internal static class CriteriaDialog
         page.Cancel = () => Finish(null);
         page.Disappearing += (_, _) => page.Dispatcher.Dispatch(() =>
         {
-            if (!closing && !owner.Navigation.ModalStack.Contains(page)) completion.TrySetResult(null);
+            if (!closing && !navigation.NavigationStack.Contains(page)) completion.TrySetResult(null);
         });
-        await owner.Navigation.PushModalAsync(page, false);
+        await navigation.PushAsync(page, false);
         return await completion.Task;
     }
 

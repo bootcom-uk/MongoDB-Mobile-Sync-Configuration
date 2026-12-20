@@ -1,81 +1,118 @@
-﻿using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
-using Microsoft.Extensions.Configuration;
 using SyncConfiguration.Models.Config;
 using SyncConfiguration.Services;
+using SyncConfiguration.Views;
+using SyncConfiguration.Views.Authentication;
 using System.Collections.ObjectModel;
 
-namespace SyncConfiguration.ViewModels.Authentication
+namespace SyncConfiguration.ViewModels.Authentication;
+
+public partial class LoginPageViewModel : ViewModelBase
 {
-    public partial class LoginPageViewModel : ViewModelBase
+    internal const string RestoreSessionParameter = "restoreSession";
+    private readonly AuthenticationService _authenticationService;
+
+    /// <summary>Gets or sets the email address for sign-in.</summary>
+    [ObservableProperty]
+    private string emailAddress;
+
+    /// <summary>Gets or sets the list of environments available for sign-in.</summary>
+    [ObservableProperty]
+    private ObservableCollection<AppURLInfo> appUrlDataSource;
+
+    /// <summary>Gets or sets the environment selected for sign-in.</summary>
+    [ObservableProperty]
+    private AppURLInfo selectedAppUrl;
+
+    /// <summary>Gets or sets sign-in feedback for the user.</summary>
+    [ObservableProperty]
+    private string signInStatus;
+
+    /// <summary>Gets or sets whether the saved session is being checked.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanSignIn))]
+    private bool isRestoringSession;
+
+    /// <summary>Gets whether the manual sign-in form is available.</summary>
+    public bool CanSignIn => !IsRestoringSession;
+
+    /// <summary>Creates the sign-in form with the configured environments.</summary>
+    public LoginPageViewModel(InternalSettingsService settings, INavigationService navigationService,
+        AppSettings appSettings, AuthenticationService authenticationService)
+        : base(settings, navigationService)
     {
+        _authenticationService = authenticationService;
+        AppUrlDataSource = new(appSettings.BaseAppUrl);
+        SelectedAppUrl = AppUrlDataSource.FirstOrDefault();
+    }
 
-        [ObservableProperty]
-        string emailAddress;
+    /// <summary>Starts email sign-in for the selected environment.</summary>
+    [RelayCommand]
+    private async Task Login()
+    {
+        if (!CanSignIn)
+            return;
 
-        [ObservableProperty]
-        ObservableCollection<AppURLInfo> appUrlDataSource;
-
-        [ObservableProperty]
-        AppURLInfo selectedAppUrl;
-
-        private readonly IConfiguration _configuration;
-
-        private readonly AuthenticationService _authenticationService;
-
-        public LoginPageViewModel(InternalSettingsService internalSettingsService, INavigationService navigationService, AuthenticationService authenticationService, IConfiguration configuration) : base(internalSettingsService, navigationService)
+        if (SelectedAppUrl is null)
         {
-            _authenticationService = authenticationService;
-            _configuration = configuration;
+            SignInStatus = "Choose an environment to sign in.";
+            return;
         }
 
-        [RelayCommand]
-        async Task Login()
+        try
         {
-            await InternalSettingsService.SetSetting<string>(InternalSettingsService.EmailKey, EmailAddress);
-            await NavigationService.NavigateAsync("AuthenticateEmailPage", new NavigationParameters()
+            await InternalSettingsService.SetSetting(InternalSettingsService.EmailKey, EmailAddress);
+            var result = await NavigationService.NavigateAsync(nameof(AuthenticateEmailPage), new NavigationParameters
             {
                 { "appUrl", SelectedAppUrl }
             });
+            if (!result.Success)
+                SignInStatus = "The sign-in page could not open. Try again.";
         }
-
-        public override void OnNavigatedFrom(INavigationParameters parameters)
+        catch (Exception)
         {
+            SignInStatus = "The sign-in details could not be saved. Try again.";
         }
+    }
 
-
-
-        public async override void OnNavigatedTo(INavigationParameters parameters)
+    /// <summary>Attempts to restore authentication on startup and pre-fills the sign-in email.</summary>
+    public override async void OnNavigatedTo(INavigationParameters parameters)
+    {
+        SignInStatus = string.Empty;
+        if (parameters.TryGetValue<bool>(RestoreSessionParameter, out var restoreSession) && restoreSession)
         {
-            var appSettings = _configuration.Get<AppSettings>();
-
-            AppUrlDataSource = new ObservableCollection<AppURLInfo>(appSettings.BaseAppUrl.ToList());
-
-            SelectedAppUrl = AppUrlDataSource.FirstOrDefault();
-
-            EmailAddress = await InternalSettingsService.GetSetting<string>(InternalSettingsService.EmailKey);
-
-            // await InternalSettingsService.SetSetting<string>(InternalSettingsService.UserTokenKey, null);
-            // await InternalSettingsService.SetSetting<string>(InternalSettingsService.RefreshTokenKey, null);
-
-            var userToken = await InternalSettingsService.GetSetting<string>(InternalSettingsService.UserTokenKey);
-
-            if (!string.IsNullOrWhiteSpace(userToken))
+            IsRestoringSession = true;
+            try
             {
-                var tokenValid = await _authenticationService.VerifyTokenValidity(userToken);
-
-                if (tokenValid)
+                // Let Prism finish creating the root window before doing I/O or replacing its page.
+                await Task.Yield();
+                if (await _authenticationService.RestoreSessionAsync())
                 {
-                    await NavigationService.NavigateAsync("MainPage");
-                    return;
+                    var result = await NavigationService.NavigateAsync($"/{nameof(NavigationPage)}/{nameof(MainPage)}");
+                    if (result.Success)
+                        return;
+
+                    SignInStatus = "Your session was restored, but the applications page could not open.";
                 }
-
-                await InternalSettingsService.SetSetting<string>(InternalSettingsService.UserTokenKey, null);
-                await InternalSettingsService.SetSetting<string>(InternalSettingsService.RefreshTokenKey, null);
-                
             }
-
+            catch (Exception)
+            {
+                SignInStatus = "Your saved sign-in could not be restored. You can sign in again or reopen the app to retry.";
+            }
+            finally
+            {
+                IsRestoringSession = false;
+            }
         }
 
+        try
+        {
+            EmailAddress = await InternalSettingsService.GetSetting<string>(InternalSettingsService.EmailKey);
+        }
+        catch (Exception)
+        {
+            SignInStatus = "Your saved email address could not be loaded. Enter it to sign in.";
+        }
     }
 }

@@ -19,6 +19,7 @@
             <Label Text="Sign-in code" Style="{StaticResource FieldLabel}" />
             <controls:CodeInputView x:Name="quickAccessCode" Code="{Binding QuickAccessCode}" />
             <Button Text="Sign in" IsEnabled="{Binding CodeComplete, Source={x:Reference quickAccessCode}}" Command="{Binding CompleteSignInCommand}" />
+            <Label Text="{Binding SignInStatus}" Style="{StaticResource MutedText}" />
             <Label Text="The email may take a moment to arrive. Check your junk folder if you don’t see it." Style="{StaticResource MutedText}" />
           </VerticalStackLayout>
         </Border>

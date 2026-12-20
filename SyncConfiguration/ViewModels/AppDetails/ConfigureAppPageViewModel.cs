@@ -20,7 +20,7 @@ namespace SyncConfiguration.ViewModels.AppDetails
         [ObservableProperty]
         private ObservableCollection<EditDatabaseModel> dataSource;
 
-        /// <summary>Gets or sets validation feedback for collection expiry rules.</summary>
+        /// <summary>Gets or sets collection rule validation and save feedback.</summary>
         [ObservableProperty]
         private string expiryStatus;
 
@@ -180,10 +180,18 @@ namespace SyncConfiguration.ViewModels.AppDetails
                 EditedAppDetail.AppId = $"{appIdPrefix}-{EditedAppDetail.AppName.Substring(0, 4)}";
             }
 
-            await AppDetailService.SaveApp(EditedAppDetail);
+            ExpiryStatus = await AppDetailService.SaveApp(EditedAppDetail);
+            if (!string.IsNullOrEmpty(ExpiryStatus)) return;
 
             _originalAppDetail = EditedAppDetail.Clone();
-            DataSource = await PrepareEditingDataSource(await AppDetailService.GetSchema(), _originalAppDetail);
+            try
+            {
+                DataSource = await PrepareEditingDataSource(await AppDetailService.GetSchema(), _originalAppDetail);
+            }
+            catch (InvalidOperationException)
+            {
+                ExpiryStatus = "Changes were saved, but the collection schema could not be refreshed.";
+            }
         }
 
         /// <summary>
